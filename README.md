@@ -24,7 +24,8 @@ With two simulators booted, `xcrun simctl ... booted` does not fail; it silently
 
 ## Usage
 
-Start the agent through `with-devices`.
+Put `with-devices` in front of the command that starts the agent.
+This example starts the Codex CLI (`codex`); any other agent command works the same way.
 
 ```bash
 cd ~/work/KAN-15/app
