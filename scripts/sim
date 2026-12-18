@@ -6,8 +6,8 @@ WORK=$(cd "$WORK" 2>/dev/null && pwd -P || printf '%s' "$WORK")
 TAB=$'\t'
 
 ws_root() {
-  local p=${1:-$PWD} rel a b
-  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-$PWD}
+  local p=${1:-${DEVICE_LEASE_WS:-$PWD}} rel a b
+  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-${DEVICE_LEASE_WS:-$PWD}}
   case "$p" in
     "$WORK"/*) ;;
     *) echo "error: $WORK の下で実行してください" >&2; return 1 ;;

@@ -4,11 +4,13 @@ set -euo pipefail
 WORK="${ACV_WORK:-$HOME/work}"
 WORK=$(cd "$WORK" 2>/dev/null && pwd -P || printf '%s' "$WORK")
 LEASES="$WORK/.cache/emu-leases"
+# bin/adb は借りた台しか通さないので、ここでは本物を使う
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -- "$(cd "$(dirname "$0")" && pwd)/bin" | paste -sd: - || true)
 export PATH="$PATH:${ANDROID_HOME:-$HOME/android-sdk}/platform-tools"
 
 ws_root() {
-  local p=${1:-$PWD} rel a b
-  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-$PWD}
+  local p=${1:-${DEVICE_LEASE_WS:-$PWD}} rel a b
+  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-${DEVICE_LEASE_WS:-$PWD}}
   case "$p" in
     "$WORK"/*) ;;
     *) echo "error: $WORK の下で実行してください" >&2; return 1 ;;
@@ -98,6 +100,11 @@ cmd_list() {
   done
 }
 
+cmd_owns() {
+  local root
+  root=$(ws_root) || return 1
+  [ "$(holder "$1")" = "$root" ] || { echo "error: $1 はこのチケットが借りていません。emu use <AVD名> で借りてください" >&2; return 1; }
+}
 cmd_release() {
   local root s
   root=$(ws_root "${1:-}") || return 1
@@ -110,6 +117,7 @@ case "${1:-}" in
   list) cmd_list ;;
   use) shift; cmd_use "${1:-}" ;;
   serial) shift; cmd_serial "${1:-}" ;;
+  owns) shift; [ -n "${1:-}" ] || exit 2; cmd_owns "$1" ;;
   release) shift; cmd_release "${1:-}" ;;
   prune) mkdir -p "$LEASES"; clean_stale ;;
   *) echo "使い方: emu list | use [<AVD名>] | serial [<AVD名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;

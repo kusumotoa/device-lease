@@ -10,11 +10,12 @@ With two simulators booted, `xcrun simctl ... booted` does not fail; it silently
 | File | What it does |
 |---|---|
 | `scripts/sim` | Creates an iOS Simulator per borrower from a device type (`simctl create`), boots it, and deletes it |
-| `scripts/emu` | Lends running Android emulators, one per borrower. Leases are made exclusive with `mkdir` |
+| `scripts/emu` | Lends running Android emulators. A borrower gets one at start and can lease more by AVD name. Leases are made exclusive with `mkdir` |
 | `scripts/with-devices` | Leases an emulator, puts it in `ANDROID_SERIAL`, and runs the given command. When the command exits, it returns the simulators and the emulator |
-| `scripts/bin/android` | The `android` command does not read `ANDROID_SERIAL`, so this adds `--device`. `with-devices` puts it first on `PATH` |
+| `scripts/bin/adb` | Refuses a device the borrower has not leased (`-s`, `ANDROID_SERIAL`), and `-e`, `-d`, `-t`. `with-devices` puts it first on `PATH` |
+| `scripts/bin/android` | The `android` command does not read `ANDROID_SERIAL`, so this adds `--device`. It also refuses a device the borrower has not leased |
 | `SKILL.md` | Instructions for the agent |
-| `test.sh` | Tests for `emu`, `with-devices`, and `bin/android`, using fake `adb` and `android` |
+| `test.sh` | Tests for `emu`, `with-devices`, `bin/adb`, and `bin/android`, using fake `adb` and `android` |
 
 ## Requirements
 

@@ -11,6 +11,7 @@ case "$*" in
   devices) printf 'List of devices attached\nemulator-5556\tdevice\nemulator-5554\tdevice\nemulator-5558\toffline\n' ;;
   "-s emulator-5554 shell getprop ro.boot.qemu.avd_name") printf 'Pixel_10_Pro\r\n' ;;
   "-s emulator-5556 shell getprop ro.boot.qemu.avd_name") printf 'Pixel_10_Pro_Fold\r\n' ;;
+  *) echo "adb $*" ;;
 esac
 EOS
 chmod +x "$EMU_T/bin/adb"
@@ -43,11 +44,20 @@ w=$(cd "$EMU_T/work/T-4/r" && PATH="$EMU_T/bin:$PATH" ACV_WORK="$EMU_T/work" \
 [ "$w" = no-free-emulator ] || { echo "with-devices: 空きが無いのに $w を渡しました" >&2; exit 1; }
 printf '#!/bin/bash\necho "$*"\n' > "$EMU_T/bin/android"
 chmod +x "$EMU_T/bin/android"
-an() { PATH="$ROOT/scripts/bin:$EMU_T/bin:$PATH" ANDROID_SERIAL=emulator-5556 android "$@"; }
-[ "$(an layout --flat)" = "layout --device=emulator-5556 --flat" ] &&
-  [ "$(an input tap x)" = "input --device=emulator-5556 tap x" ] &&
-  [ "$(an screen capture -o a.png)" = "screen capture --device=emulator-5556 -o a.png" ] &&
-  [ "$(an run --device=emulator-5554)" = "run --device=emulator-5554" ] &&
-  [ "$(an emulator list)" = "emulator list" ] || { echo "bin/android: --device の足し方が違います" >&2; exit 1; }
+# ここで T-1 が emulator-5554、T-3 が emulator-5556 を借りている
+shim() { PATH="$ROOT/scripts/bin:$EMU_T/bin:$PATH" ACV_WORK="$EMU_T/work" \
+  DEVICE_LEASE_WS="$EMU_T/work/T-3" ANDROID_SERIAL=${SER:-emulator-5556} "$@"; }
+[ "$(shim android layout --flat)" = "layout --device=emulator-5556 --flat" ] &&
+  [ "$(shim android input tap x)" = "input --device=emulator-5556 tap x" ] &&
+  [ "$(shim android screen capture -o a.png)" = "screen capture --device=emulator-5556 -o a.png" ] &&
+  [ "$(shim android emulator list)" = "emulator list" ] || { echo "bin/android: --device の足し方が違います" >&2; exit 1; }
+! shim android run --device=emulator-5554 2>/dev/null && ! shim android layout --device emulator-5554 2>/dev/null ||
+  { echo "bin/android: 借りていない台を通しました" >&2; exit 1; }
+[ "$(shim adb shell ls)" = "adb shell ls" ] && [ "$(shim adb -s emulator-5556 shell ls)" = "adb -s emulator-5556 shell ls" ] &&
+  [ "$(shim adb devices | head -1)" = "List of devices attached" ] || { echo "bin/adb: 借りた台を通しません" >&2; exit 1; }
+! shim adb -s emulator-5554 shell ls 2>/dev/null && ! shim adb -e shell ls 2>/dev/null &&
+  ! SER=emulator-5554 shim adb shell ls 2>/dev/null || { echo "bin/adb: 借りていない台を通しました" >&2; exit 1; }
+[ "$(shim "$ROOT/scripts/emu" use Pixel_10_Pro_Fold)" = emulator-5556 ] || { echo "emu: bin/adb を通して止まりました" >&2; exit 1; }
 rm -rf "$EMU_T"
+
 echo OK

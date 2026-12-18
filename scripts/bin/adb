@@ -1,0 +1,21 @@
+#!/bin/bash
+# 借りていない台を指定させない
+self=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -- "$self" | paste -sd: -)
+serial=${ANDROID_SERIAL:-}
+i=1
+while [ "$i" -le "$#" ]; do
+  a=${!i}
+  case "$a" in
+    -s) i=$((i + 1)); serial=${!i:-} ;;
+    -t|-e|-d) echo "error: $a は使えません。-s <シリアル> で指定してください" >&2; exit 1 ;;
+    -H|-P|-L) i=$((i + 1)) ;;
+    -*) ;;
+    *) break ;;
+  esac
+  i=$((i + 1))
+done
+if [ -n "$serial" ] && [ "$serial" != no-free-emulator ]; then
+  "$self/../emu" owns "$serial" || exit 1
+fi
+exec adb "$@"

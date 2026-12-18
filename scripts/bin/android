@@ -1,5 +1,5 @@
 #!/bin/bash
-# android は ANDROID_SERIAL を読まないので、端末を使うコマンドに --device を足す
+# android は ANDROID_SERIAL を読まないので、端末を使うコマンドに --device を足す。借りていない台は指定させない
 self=$(cd "$(dirname "$0")" && pwd)
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -- "$self" | paste -sd: -)
 case " $* " in
@@ -11,4 +11,16 @@ case " $* " in
     esac
     ;;
 esac
+dev=""
+prev=""
+for a in "$@"; do
+  case "$a" in
+    --device=*) dev=${a#--device=} ;;
+    *) [ "$prev" != --device ] || dev=$a ;;
+  esac
+  prev=$a
+done
+if [ -n "$dev" ] && [ "$dev" != no-free-emulator ]; then
+  "$self/../emu" owns "$dev" || exit 1
+fi
 exec android "$@"

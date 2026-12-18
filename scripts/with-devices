@@ -4,6 +4,7 @@ WS=$PWD
 # 空きが無くても ANDROID_SERIAL を空にしない。空だと adb がほかのワークスペースのエミュレータに繋がる
 ANDROID_SERIAL=$("$D/emu" use 2>/dev/null) || ANDROID_SERIAL=no-free-emulator
 export ANDROID_SERIAL
+export DEVICE_LEASE_WS=$WS
 export PATH="$D/bin:$PATH"
 release() {
   "$D/emu" release "$WS" 2>/dev/null
