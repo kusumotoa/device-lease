@@ -29,4 +29,15 @@ iPhone と iPad の両方で確かめるときは、機種ごとに `use` する
 
 `adb`、`./gradlew`、`android` は、このチケットのエミュレータを使う。端末の指定（`-s`、`--device`）は付けない。
 
+タブレットや折りたたみなど、ほかの機種でも確かめるときは、その AVD のエミュレータを借りる。
+
+```bash
+E=~/.agents/skills/leasing-devices/scripts/emu
+"$E" list                          # シリアル、AVD 名、貸し出し先
+"$E" use "<AVD名>"                  # 借りて、シリアルを出す
+```
+
+借りた台は、`adb -s <シリアル>`、`android <コマンド> --device=<シリアル>` で指定する。
+インストールは、`./gradlew assembleDebug` のあと `adb -s <シリアル> install -r <APK>`。
+
 `adb` が `device 'no-free-emulator' not found` で失敗したら、使えるエミュレータが無い。ビルドと単体テストまでで止め、確かめられなかったことを PR 本文の「実機で見てほしいこと」に書く。

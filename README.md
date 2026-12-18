@@ -33,6 +33,17 @@ cd ~/work/KAN-15/app
 ```
 
 Inside the agent, `adb`, `./gradlew`, and `android` use the leased emulator.
+`with-devices` leases from the lowest port first, so start phone AVDs before tablet or foldable ones.
+
+To also check on a tablet or a foldable, the agent leases an emulator of that AVD and names it in each command.
+
+```bash
+scripts/emu list                     # serial, AVD name, and borrower
+scripts/emu use "<AVD>"              # lease one and print its serial
+adb -s <serial> install -r app-debug.apk
+android layout --device=<serial>
+```
+
 For iOS, the agent picks a device type and creates a simulator.
 
 ```bash

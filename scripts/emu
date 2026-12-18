@@ -23,7 +23,7 @@ ws_root() {
   fi
 }
 
-serials() { adb devices | awk '$2 == "device" && $1 ~ /^emulator-/ {print $1}'; }
+serials() { adb devices | awk '$2 == "device" && $1 ~ /^emulator-/ {print $1}' | sort -t- -k2n; }
 avd_of() { adb -s "$1" shell getprop ro.boot.qemu.avd_name 2>/dev/null | tr -d '\r'; }
 holder() { cat "$LEASES/$1/ws" 2>/dev/null || true; }
 

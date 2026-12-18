@@ -8,7 +8,7 @@ mkdir -p "$EMU_T/bin" "$EMU_T/work/T-1/r" "$EMU_T/work/T-2/r" "$EMU_T/work/T-3/r
 cat > "$EMU_T/bin/adb" <<'EOS'
 #!/bin/bash
 case "$*" in
-  devices) printf 'List of devices attached\nemulator-5554\tdevice\nemulator-5556\tdevice\nemulator-5558\toffline\n' ;;
+  devices) printf 'List of devices attached\nemulator-5556\tdevice\nemulator-5554\tdevice\nemulator-5558\toffline\n' ;;
   "-s emulator-5554 shell getprop ro.boot.qemu.avd_name") printf 'Pixel_10_Pro\r\n' ;;
   "-s emulator-5556 shell getprop ro.boot.qemu.avd_name") printf 'Pixel_10_Pro_Fold\r\n' ;;
 esac
@@ -24,6 +24,13 @@ emu T-1 release "$EMU_T/work/T-1"
 rm -rf "$EMU_T/work/T-2"
 emu T-3 prune
 [ "$(emu T-3 use Pixel_10_Pro_Fold)" = "emulator-5556" ] || { echo "emu: ワークスペースが消えた貸し出しが残りました" >&2; exit 1; }
+emu T-3 release "$EMU_T/work/T-3"
+f1=$(emu T-1 use); f2=$(emu T-1 use Pixel_10_Pro_Fold)
+[ "$f1" = emulator-5554 ] || { echo "emu: ポートの小さい順に貸していません" >&2; exit 1; }
+[ "$f2" = emulator-5556 ] || { echo "emu: 同じチケットで、機種を指定して 2 台目を借りられません" >&2; exit 1; }
+[ "$(emu T-1 serial Pixel_10_Pro_Fold)" = "$f2" ] && ! emu T-1 serial 2>/dev/null || { echo "emu: 2 台借りたときの serial が違います" >&2; exit 1; }
+emu T-1 release "$EMU_T/work/T-1"
+[ "$(emu T-3 use Pixel_10_Pro_Fold)" = "$f2" ] || { echo "emu: release で 2 台目を返していません" >&2; exit 1; }
 emu T-3 release "$EMU_T/work/T-3"
 mkdir -p "$EMU_T/work/T-4/r"
 w=$(cd "$EMU_T/work/T-1/r" && PATH="$EMU_T/bin:$PATH" ACV_WORK="$EMU_T/work" \
