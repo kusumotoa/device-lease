@@ -41,10 +41,6 @@ models() {
   xcrun simctl list devicetypes | sed -n 's/^\(iP[a-z]* .*\) (com\.apple\.CoreSimulator\.SimDeviceType\..*)$/\1/p'
 }
 
-default_model() {
-  models | awk '/^iPhone [0-9]+$/ {print $2, $0}' | sort -n | tail -1 | cut -d' ' -f2-
-}
-
 delete_device() {
   xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
   xcrun simctl delete "$1"
@@ -54,8 +50,7 @@ cmd_list() { models; }
 
 cmd_use() {
   local model=${1:-} root key cname udid out
-  [ -n "$model" ] || model=$(default_model)
-  [ -n "$model" ] || { echo "error: iPhone の機種が見つかりません。sim list を見てください" >&2; return 1; }
+  [ -n "$model" ] || { echo "使い方: sim use <機種名>。機種名は sim list から選んでください" >&2; return 2; }
   root=$(ws_root) || return 1
   key=$(ws_key "$root")
   cname="acv-$key--$(slug "$model")"
@@ -75,7 +70,7 @@ cmd_udid() {
   key=$(ws_key "$root")
   found=$(ios_devices | awk -F'\t' -v p="acv-$key--" -v s="${1:+$(slug "$1")}" '
     index($1, p) == 1 && (s == "" || substr($1, length(p) + 1) == s) {print $2}')
-  [ -n "$found" ] || { echo "error: シミュレータがありません。sim use [<機種名>]" >&2; return 1; }
+  [ -n "$found" ] || { echo "error: シミュレータがありません。sim use <機種名>" >&2; return 1; }
   if [ "$(printf '%s\n' "$found" | wc -l)" -gt 1 ]; then
     echo "error: 複数あります。機種名を渡してください（sim udid <機種名>）" >&2
     return 1
@@ -120,5 +115,5 @@ case "${1:-}" in
   udid) shift; cmd_udid "${1:-}" ;;
   release) shift; cmd_release "${1:-}" ;;
   prune) cmd_prune ;;
-  *) echo "使い方: sim list | use [<機種名>] | udid [<機種名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
+  *) echo "使い方: sim list | use <機種名> | udid [<機種名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
 esac

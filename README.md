@@ -36,7 +36,6 @@ For iOS, the agent picks a device type and creates a simulator.
 
 ```bash
 scripts/sim list               # device types you can create
-scripts/sim use                # the newest iPhone
 scripts/sim use "<device>"     # a device type, named as in the list
 scripts/sim udid               # the UDID of the simulator you created
 ```

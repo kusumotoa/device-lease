@@ -13,14 +13,13 @@ description:
 ```bash
 S=~/.agents/skills/leasing-devices/scripts/sim
 "$S" list                          # 作れる機種
-"$S" use                           # 最も新しい iPhone
 "$S" use "<機種名>"                 # list の名前で機種を指定する
 ```
 
 `use` は、このチケット専用のシミュレータを作って起動し、名前を出す。
 同じ機種でもう一度 `use` すると、同じものを返す。
 
-チケットに機種の指定があれば、その機種を使う。
+チケットに機種の指定があれば、その機種を使う。無ければ、`list` の iPhone から選ぶ。
 iPhone と iPad の両方で確かめるときは、機種ごとに `use` する。
 
 - Xcode MCP では、`XcodeSwitchRunDestination` に、その名前を `displayTitle` として渡してから、`RunProject` や `DeviceInteractionStartWorkspaceSession` を使う。
