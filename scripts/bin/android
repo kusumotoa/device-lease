@@ -1,0 +1,14 @@
+#!/bin/bash
+# android は ANDROID_SERIAL を読まないので、端末を使うコマンドに --device を足す
+self=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -- "$self" | paste -sd: -)
+case " $* " in
+  *" --device"*) ;;
+  *)
+    case "${1:-}" in
+      run|install|layout|input) set -- "$1" "--device=$ANDROID_SERIAL" "${@:2}" ;;
+      screen) [ "${2:-}" != capture ] || set -- "$1" "$2" "--device=$ANDROID_SERIAL" "${@:3}" ;;
+    esac
+    ;;
+esac
+exec android "$@"

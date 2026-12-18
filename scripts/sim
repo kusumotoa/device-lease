@@ -1,0 +1,124 @@
+#!/bin/bash
+set -euo pipefail
+
+WORK="${ACV_WORK:-$HOME/work}"
+WORK=$(cd "$WORK" 2>/dev/null && pwd -P || printf '%s' "$WORK")
+TAB=$'\t'
+
+ws_root() {
+  local p=${1:-$PWD} rel a b
+  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-$PWD}
+  case "$p" in
+    "$WORK"/*) ;;
+    *) echo "error: $WORK の下で実行してください" >&2; return 1 ;;
+  esac
+  rel=${p#"$WORK"/}
+  if [ "${rel%%/*}" = interactive ]; then
+    IFS=/ read -r _ a b _ <<< "$rel"
+    [ -n "$b" ] || { echo "error: interactive/<リポジトリ>/<日時> の下で実行してください" >&2; return 1; }
+    printf '%s/interactive/%s/%s\n' "$WORK" "$a" "$b"
+  else
+    printf '%s/%s\n' "$WORK" "${rel%%/*}"
+  fi
+}
+
+ws_key() { local r=${1#"$WORK"/}; printf '%s' "${r//\//-}"; }
+
+ios_devices() {
+  xcrun simctl list devices available | awk '
+    /^-- / { ios = ($0 ~ /^-- iOS /); next }
+    ios && match($0, /\([0-9A-F]+(-[0-9A-F]+)+\)/) {
+      name = substr($0, 1, RSTART - 1); sub(/^ +/, "", name); sub(/ +$/, "", name)
+      udid = substr($0, RSTART + 1, RLENGTH - 2)
+      state = substr($0, RSTART + RLENGTH); gsub(/[ ()]/, "", state)
+      print name "\t" udid "\t" state
+    }'
+}
+
+slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
+
+models() {
+  xcrun simctl list devicetypes | sed -n 's/^\(iP[a-z]* .*\) (com\.apple\.CoreSimulator\.SimDeviceType\..*)$/\1/p'
+}
+
+default_model() {
+  models | awk '/^iPhone [0-9]+$/ {print $2, $0}' | sort -n | tail -1 | cut -d' ' -f2-
+}
+
+delete_device() {
+  xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
+  xcrun simctl delete "$1"
+}
+
+cmd_list() { models; }
+
+cmd_use() {
+  local model=${1:-} root key cname udid out
+  [ -n "$model" ] || model=$(default_model)
+  [ -n "$model" ] || { echo "error: iPhone の機種が見つかりません。sim list を見てください" >&2; return 1; }
+  root=$(ws_root) || return 1
+  key=$(ws_key "$root")
+  cname="acv-$key--$(slug "$model")"
+  udid=$(ios_devices | awk -F'\t' -v n="$cname" '$1 == n {print $2; exit}')
+  if [ -z "$udid" ]; then
+    models | grep -qxF -- "$model" || { echo "error: 機種「${model}」がありません。sim list から選んでください" >&2; return 1; }
+    out=$(xcrun simctl create "$cname" "$model" 2>&1) || { printf '%s\n' "$out" >&2; return 1; }
+    udid=$(printf '%s\n' "$out" | tail -1)
+  fi
+  xcrun simctl bootstatus "$udid" -b >/dev/null
+  printf '%s\n' "$cname"
+}
+
+cmd_udid() {
+  local root key found
+  root=$(ws_root) || return 1
+  key=$(ws_key "$root")
+  found=$(ios_devices | awk -F'\t' -v p="acv-$key--" -v s="${1:+$(slug "$1")}" '
+    index($1, p) == 1 && (s == "" || substr($1, length(p) + 1) == s) {print $2}')
+  [ -n "$found" ] || { echo "error: シミュレータがありません。sim use [<機種名>]" >&2; return 1; }
+  if [ "$(printf '%s\n' "$found" | wc -l)" -gt 1 ]; then
+    echo "error: 複数あります。機種名を渡してください（sim udid <機種名>）" >&2
+    return 1
+  fi
+  printf '%s\n' "$found"
+}
+
+cmd_release() {
+  local root key u
+  root=$(ws_root "${1:-}") || return 1
+  key=$(ws_key "$root")
+  for u in $(ios_devices | awk -F'\t' -v p="acv-$key--" 'index($1, p) == 1 {print $2}'); do
+    delete_device "$u"
+  done
+}
+
+cmd_prune() {
+  local keys="" d k name udid keep
+  for d in "$WORK"/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}
+    [ "${d##*/}" != interactive ] || continue
+    keys="$keys $(ws_key "$d")"
+  done
+  for d in "$WORK"/interactive/*/*/; do
+    [ -d "$d" ] || continue
+    keys="$keys $(ws_key "${d%/}")"
+  done
+  while IFS="$TAB" read -r name udid _; do
+    case "$name" in acv-*) ;; *) continue ;; esac
+    keep=""
+    for k in $keys; do
+      case "$name" in "acv-$k--"*) keep=1 ;; esac
+    done
+    [ -n "$keep" ] || delete_device "$udid"
+  done <<< "$(ios_devices)"
+}
+
+case "${1:-}" in
+  list) cmd_list ;;
+  use) shift; cmd_use "${1:-}" ;;
+  udid) shift; cmd_udid "${1:-}" ;;
+  release) shift; cmd_release "${1:-}" ;;
+  prune) cmd_prune ;;
+  *) echo "使い方: sim list | use [<機種名>] | udid [<機種名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
+esac

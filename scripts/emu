@@ -1,0 +1,116 @@
+#!/bin/bash
+set -euo pipefail
+
+WORK="${ACV_WORK:-$HOME/work}"
+WORK=$(cd "$WORK" 2>/dev/null && pwd -P || printf '%s' "$WORK")
+LEASES="$WORK/.cache/emu-leases"
+export PATH="$PATH:${ANDROID_HOME:-$HOME/android-sdk}/platform-tools"
+
+ws_root() {
+  local p=${1:-$PWD} rel a b
+  p=$(cd "$p" 2>/dev/null && pwd -P) || p=${1:-$PWD}
+  case "$p" in
+    "$WORK"/*) ;;
+    *) echo "error: $WORK の下で実行してください" >&2; return 1 ;;
+  esac
+  rel=${p#"$WORK"/}
+  if [ "${rel%%/*}" = interactive ]; then
+    IFS=/ read -r _ a b _ <<< "$rel"
+    [ -n "$b" ] || { echo "error: interactive/<リポジトリ>/<日時> の下で実行してください" >&2; return 1; }
+    printf '%s/interactive/%s/%s\n' "$WORK" "$a" "$b"
+  else
+    printf '%s/%s\n' "$WORK" "${rel%%/*}"
+  fi
+}
+
+serials() { adb devices | awk '$2 == "device" && $1 ~ /^emulator-/ {print $1}'; }
+avd_of() { adb -s "$1" shell getprop ro.boot.qemu.avd_name 2>/dev/null | tr -d '\r'; }
+holder() { cat "$LEASES/$1/ws" 2>/dev/null || true; }
+
+# ws が無いのは、ほかの emu use が書いている途中
+clean_stale() {
+  local d ws
+  for d in "$LEASES"/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}
+    ws=$(holder "${d##*/}")
+    if [ -z "$ws" ]; then
+      [ -z "$(find "$d" -maxdepth 0 -mmin +1)" ] || rm -rf "$d"
+    elif [ ! -d "$ws" ]; then
+      rm -rf "$d"
+    fi
+  done
+}
+
+mine() {
+  local root=$1 avd=${2:-} d s
+  for d in "$LEASES"/*/; do
+    [ -d "$d" ] || continue
+    s=$(basename "$d")
+    [ "$(holder "$s")" = "$root" ] || continue
+    [ -z "$avd" ] || [ "$(avd_of "$s")" = "$avd" ] || continue
+    printf '%s\n' "$s"
+  done
+}
+
+cmd_use() {
+  local avd=${1:-} root s got
+  root=$(ws_root) || return 1
+  mkdir -p "$LEASES"
+  clean_stale
+  got=$(mine "$root" "$avd" | head -1)
+  if [ -z "$got" ]; then
+    for s in $(serials); do
+      [ -z "$avd" ] || [ "$(avd_of "$s")" = "$avd" ] || continue
+      if mkdir "$LEASES/$s" 2>/dev/null; then
+        printf '%s\n' "$root" > "$LEASES/$s/ws"
+        got=$s
+        break
+      fi
+    done
+  fi
+  if [ -z "$got" ]; then
+    echo "error: 空いているエミュレータがありません${avd:+（${avd}）}。emu list で貸し出し先を見てください" >&2
+    return 1
+  fi
+  printf '%s\n' "$got"
+}
+
+cmd_serial() {
+  local root found
+  root=$(ws_root) || return 1
+  found=$(mine "$root" "${1:-}")
+  [ -n "$found" ] || { echo "error: 借りているエミュレータがありません。emu use [<AVD名>]" >&2; return 1; }
+  if [ "$(printf '%s\n' "$found" | wc -l)" -gt 1 ]; then
+    echo "error: 複数借りています。AVD 名を渡してください（emu serial <AVD名>）" >&2
+    return 1
+  fi
+  printf '%s\n' "$found"
+}
+
+cmd_list() {
+  local s ws
+  mkdir -p "$LEASES"
+  clean_stale
+  for s in $(serials); do
+    ws=$(holder "$s")
+    printf '%s\t%s\t%s\n' "$s" "$(avd_of "$s")" "${ws:+${ws#"$WORK"/}}${ws:-空き}"
+  done
+}
+
+cmd_release() {
+  local root s
+  root=$(ws_root "${1:-}") || return 1
+  for s in $(mine "$root"); do
+    rm -rf "${LEASES:?}/$s"
+  done
+}
+
+case "${1:-}" in
+  list) cmd_list ;;
+  use) shift; cmd_use "${1:-}" ;;
+  serial) shift; cmd_serial "${1:-}" ;;
+  release) shift; cmd_release "${1:-}" ;;
+  prune) mkdir -p "$LEASES"; clean_stale ;;
+  *) echo "使い方: emu list | use [<AVD名>] | serial [<AVD名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
+esac
