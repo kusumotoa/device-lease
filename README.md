@@ -10,16 +10,16 @@ With two simulators booted, `xcrun simctl ... booted` does not fail; it silently
 | File | What it does |
 |---|---|
 | `scripts/sim` | Creates an iOS Simulator per borrower from a device type (`simctl create`), boots it, and deletes it |
-| `scripts/emu` | Lends running Android emulators. A borrower gets one at start and can lease more by AVD name. Leases are made exclusive with `mkdir` |
-| `scripts/with-devices` | Leases an emulator, puts it in `ANDROID_SERIAL`, and runs the given command. When the command exits, it returns the simulators and the emulator |
-| `scripts/bin/adb` | Refuses a device the borrower has not leased (`-s`, `ANDROID_SERIAL`), and `-e`, `-d`, `-t`. `with-devices` puts it first on `PATH` |
-| `scripts/bin/android` | The `android` command does not read `ANDROID_SERIAL`, so this adds `--device`. It also refuses a device the borrower has not leased |
+| `scripts/emu` | Leases Android emulators by port and boots each one the first time it is used. A borrower gets one at start and can lease more by AVD name. Leases are made exclusive with `mkdir`. A returned emulator is stopped |
+| `scripts/with-devices` | Reserves an emulator, puts it in `ANDROID_SERIAL`, and runs the given command. It does not wait for the boot. When the command exits, it returns the simulators and the emulators |
+| `scripts/bin/adb` | Refuses a device the borrower has not leased (`-s`, `ANDROID_SERIAL`), and `-e`, `-d`, `-t`. Boots the leased emulator and waits if it is not running yet. `with-devices` puts it first on `PATH` |
+| `scripts/bin/android` | The `android` command does not read `ANDROID_SERIAL`, so this adds `--device`. It also refuses a device the borrower has not leased, and boots the leased one |
 | `SKILL.md` | Instructions for the agent |
-| `test.sh` | Tests for `emu`, `with-devices`, `bin/adb`, and `bin/android`, using fake `adb` and `android` |
+| `test.sh` | Tests for `emu`, `with-devices`, `bin/adb`, and `bin/android`, using fake `adb`, `emulator`, and `android` |
 
 ## Requirements
 
-- macOS and Xcode (for `sim`), and `adb` (for `emu`).
+- macOS and Xcode (for `sim`), and the Android SDK's `adb` and `emulator` (for `emu`).
 - The borrower is decided by the directory you run from: run under `~/work/<ticket>/...` or `~/work/interactive/<repo>/<timestamp>/...`.
 - Set `ACV_WORK` to use a directory other than `~/work`.
 
@@ -34,13 +34,20 @@ cd ~/work/KAN-15/app
 ```
 
 Inside the agent, `adb`, `./gradlew`, and `android` use the leased emulator.
-`with-devices` leases from the lowest port first, so start phone AVDs before tablet or foldable ones.
+You do not start emulators beforehand.
+The emulator boots the first time `adb`, `android`, or `emu use` touches it, and stops when it is returned.
+Run `scripts/emu use` before `./gradlew`, which does not go through the wrappers.
+
+Every emulator boots with `-read-only`, so several can run from the same AVD and nothing is kept after they stop.
+The AVDs you can lease are listed in `~/work/.cache/emu-avds`, one per line, and the first one is what `with-devices` reserves.
+Without that file, every AVD from `emulator -list-avds` can be leased.
 
 To also check on a tablet or a foldable, the agent leases an emulator of that AVD and names it in each command.
 
 ```bash
-scripts/emu list                     # serial, AVD name, and borrower
-scripts/emu use "<AVD>"              # lease one and print its serial
+scripts/emu list                     # AVDs you can lease
+scripts/emu use "<AVD>"              # lease one, wait for the boot, and print its serial
+scripts/emu leases                   # serial, AVD name, borrower, and state
 adb -s <serial> install -r app-debug.apk
 android layout --device=<serial>
 ```
@@ -54,6 +61,16 @@ scripts/sim udid               # the UDID of the simulator you created
 ```
 
 `sim prune` and `emu prune` clean up after borrowers whose directories are gone.
+
+## Booting on another machine
+
+When the agents run where the emulator cannot, such as in a macOS VM, create `~/work/.cache/emu-remote` there.
+`emu` then writes a boot request into the lease instead of running `emulator`.
+A process on the machine that can run emulators reads `emu wants` (serial, AVD name, and whether it should boot), boots each requested AVD on the serial's port, and forwards the port and the port after it.
+If a boot fails, it reports the reason with `emu fail <serial> "<message>"`, which the waiting `emu use` prints.
+It stops an emulator once its serial disappears from `emu wants`.
+The adb on the agents' machine must be trusted by the emulator: give both the same `adbkey` (the emulator reads it from `ANDROID_EMULATOR_HOME`) and boot with `-no-snapshot-load`, because an emulator restored from a snapshot keeps the key it was saved with.
+Images with Google Play do not trust a key passed this way.
 
 ## Tests
 

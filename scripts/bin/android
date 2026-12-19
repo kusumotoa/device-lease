@@ -21,6 +21,6 @@ for a in "$@"; do
   prev=$a
 done
 if [ -n "$dev" ] && [ "$dev" != no-free-emulator ]; then
-  "$self/../emu" owns "$dev" || exit 1
+  "$self/../emu" ready "$dev" || exit 1
 fi
 exec android "$@"

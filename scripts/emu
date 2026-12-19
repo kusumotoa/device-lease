@@ -4,9 +4,16 @@ set -euo pipefail
 WORK="${ACV_WORK:-$HOME/work}"
 WORK=$(cd "$WORK" 2>/dev/null && pwd -P || printf '%s' "$WORK")
 LEASES="$WORK/.cache/emu-leases"
+AVDS_FILE="$WORK/.cache/emu-avds"
+REMOTE_FILE="$WORK/.cache/emu-remote"
+FIRST_PORT=5600
+LAST_PORT=5630
+BOOT_TIMEOUT=${EMU_BOOT_TIMEOUT:-300}
 # bin/adb は借りた台しか通さないので、ここでは本物を使う
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -- "$(cd "$(dirname "$0")" && pwd)/bin" | paste -sd: - || true)
-export PATH="$PATH:${ANDROID_HOME:-$HOME/android-sdk}/platform-tools"
+SDK=${ANDROID_HOME:-$HOME/android-sdk}
+[ -d "$SDK" ] || SDK=$HOME/Library/Android/sdk
+export PATH="$PATH:$SDK/platform-tools:$SDK/emulator"
 
 ws_root() {
   local p=${1:-${DEVICE_LEASE_WS:-$PWD}} rel a b
@@ -25,21 +32,39 @@ ws_root() {
   fi
 }
 
-serials() { adb devices | awk '$2 == "device" && $1 ~ /^emulator-/ {print $1}' | sort -t- -k2n; }
-avd_of() { adb -s "$1" shell getprop ro.boot.qemu.avd_name 2>/dev/null | tr -d '\r'; }
+# emu-remote があれば、起動をホストに頼む。無ければ、この機械の emulator で起動する
+remote() { [ -f "$REMOTE_FILE" ]; }
+# 使ってよい AVD。先頭が既定
+avds() {
+  if [ -f "$AVDS_FILE" ]; then grep -v '^$' "$AVDS_FILE" || true
+  else emulator -list-avds 2>/dev/null | grep -v '^INFO' || true
+  fi
+}
 holder() { cat "$LEASES/$1/ws" 2>/dev/null || true; }
+lease_avd() { cat "$LEASES/$1/avd" 2>/dev/null || true; }
+attached() { adb devices 2>/dev/null | awk '$2 == "device" && $1 ~ /^emulator-/ {print $1}'; }
+online() {
+  [ "$(adb -s "$1" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] &&
+    [ "$(adb -s "$1" shell getprop ro.boot.qemu.avd_name 2>/dev/null | tr -d '\r')" = "$(lease_avd "$1")" ]
+}
 
-# ws が無いのは、ほかの emu use が書いている途中
+drop() {
+  [ ! -f "$LEASES/$1/local" ] || adb -s "$1" emu kill >/dev/null 2>&1 || true
+  rm -rf "${LEASES:?}/$1"
+}
+
+# ws が無いのは、ほかの emu が書いている途中
 clean_stale() {
   local d ws
+  mkdir -p "$LEASES"
   for d in "$LEASES"/*/; do
     [ -d "$d" ] || continue
     d=${d%/}
     ws=$(holder "${d##*/}")
     if [ -z "$ws" ]; then
-      [ -z "$(find "$d" -maxdepth 0 -mmin +1)" ] || rm -rf "$d"
+      [ -z "$(find "$d" -maxdepth 0 -mmin +1)" ] || drop "${d##*/}"
     elif [ ! -d "$ws" ]; then
-      rm -rf "$d"
+      drop "${d##*/}"
     fi
   done
 }
@@ -50,32 +75,83 @@ mine() {
     [ -d "$d" ] || continue
     s=$(basename "$d")
     [ "$(holder "$s")" = "$root" ] || continue
-    [ -z "$avd" ] || [ "$(avd_of "$s")" = "$avd" ] || continue
+    [ -z "$avd" ] || [ "$(lease_avd "$s")" = "$avd" ] || continue
     printf '%s\n' "$s"
   done
 }
 
-cmd_use() {
-  local avd=${1:-} root s got
+pick_avd() {
+  local avd=${1:-}
+  [ -n "$avd" ] || avd=$(avds | head -1)
+  [ -n "$avd" ] || { echo "error: 使える AVD がありません" >&2; return 1; }
+  avds | grep -qxF -- "$avd" || { echo "error: AVD「${avd}」は使えません。emu list から選んでください" >&2; return 1; }
+  printf '%s\n' "$avd"
+}
+
+# 返されたあと、まだ止まっていない台のポートは使わない
+reserve() {
+  local root=$1 avd=$2 port s busy
+  busy=$(attached)
+  for port in $(seq "$FIRST_PORT" 2 "$LAST_PORT"); do
+    s="emulator-$port"
+    printf '%s\n' "$busy" | grep -qx "$s" && continue
+    if mkdir "$LEASES/$s" 2>/dev/null; then
+      printf '%s\n' "$avd" > "$LEASES/$s/avd"
+      printf '%s\n' "$root" > "$LEASES/$s/ws"
+      printf '%s\n' "$s"
+      return 0
+    fi
+  done
+  echo "error: 空いているポートがありません。emu leases で貸し出し先を見てください" >&2
+  return 1
+}
+
+boot() {
+  local s=$1
+  rm -f "$LEASES/$s/error"
+  if ! remote && [ ! -f "$LEASES/$s/local" ]; then
+    touch "$LEASES/$s/local"
+    nohup emulator -avd "$(lease_avd "$s")" -port "${s#emulator-}" -read-only -no-window -no-audio \
+      > "$LEASES/$s/log" 2>&1 < /dev/null &
+  fi
+  touch "$LEASES/$s/boot"
+  for _ in $(seq 1 $((BOOT_TIMEOUT / 2))); do
+    if [ -f "$LEASES/$s/error" ]; then
+      echo "error: $(cat "$LEASES/$s/error")" >&2
+      return 1
+    fi
+    online "$s" && return 0
+    sleep 2
+  done
+  echo "error: $s が ${BOOT_TIMEOUT} 秒で起動しませんでした$(remote || echo "（$LEASES/$s/log）")" >&2
+  return 1
+}
+
+cmd_reserve() {
+  local root avd got
   root=$(ws_root) || return 1
-  mkdir -p "$LEASES"
+  avd=$(pick_avd "${1:-}") || return 1
   clean_stale
   got=$(mine "$root" "$avd" | head -1)
-  if [ -z "$got" ]; then
-    for s in $(serials); do
-      [ -z "$avd" ] || [ "$(avd_of "$s")" = "$avd" ] || continue
-      if mkdir "$LEASES/$s" 2>/dev/null; then
-        printf '%s\n' "$root" > "$LEASES/$s/ws"
-        got=$s
-        break
-      fi
-    done
-  fi
-  if [ -z "$got" ]; then
-    echo "error: 空いているエミュレータがありません${avd:+（${avd}）}。emu list で貸し出し先を見てください" >&2
-    return 1
-  fi
+  [ -n "$got" ] || got=$(reserve "$root" "$avd") || return 1
   printf '%s\n' "$got"
+}
+
+cmd_use() {
+  local avd=${1:-} root s=""
+  root=$(ws_root) || return 1
+  clean_stale
+  if [ -z "$avd" ]; then
+    [ -n "${ANDROID_SERIAL:-}" ] && [ "$(holder "$ANDROID_SERIAL")" = "$root" ] && s=$ANDROID_SERIAL
+    [ -n "$s" ] || s=$(mine "$root" | head -1)
+  fi
+  if [ -z "$s" ]; then
+    avd=$(pick_avd "$avd") || return 1
+    s=$(mine "$root" "$avd" | head -1)
+    [ -n "$s" ] || s=$(reserve "$root" "$avd") || return 1
+  fi
+  online "$s" || boot "$s" || return 1
+  printf '%s\n' "$s"
 }
 
 cmd_serial() {
@@ -90,14 +166,36 @@ cmd_serial() {
   printf '%s\n' "$found"
 }
 
-cmd_list() {
-  local s ws
-  mkdir -p "$LEASES"
+cmd_leases() {
+  local d s ws state
   clean_stale
-  for s in $(serials); do
+  for d in "$LEASES"/*/; do
+    [ -d "$d" ] || continue
+    s=$(basename "$d")
     ws=$(holder "$s")
-    printf '%s\t%s\t%s\n' "$s" "$(avd_of "$s")" "${ws:+${ws#"$WORK"/}}${ws:-空き}"
+    state=予約
+    [ -f "$d/boot" ] && state=起動待ち
+    [ -f "$d/boot" ] && online "$s" && state=起動済み
+    [ -f "$d/error" ] && state="失敗: $(cat "$d/error")"
+    printf '%s\t%s\t%s\t%s\n' "$s" "$(lease_avd "$s")" "${ws#"$WORK"/}" "$state"
   done
+}
+
+# ホストが読む。借りられている台と、起動してほしいか
+cmd_wants() {
+  local d s want
+  for d in "$LEASES"/*/; do
+    [ -d "$d" ] || continue
+    s=$(basename "$d")
+    want=0
+    [ -f "$d/boot" ] && [ ! -f "$d/error" ] && want=1
+    printf '%s\t%s\t%s\n' "$s" "$(lease_avd "$s")" "$want"
+  done
+}
+
+cmd_fail() {
+  [ -d "$LEASES/$1" ] || return 0
+  printf '%s\n' "$2" > "$LEASES/$1/error"
 }
 
 cmd_owns() {
@@ -105,20 +203,33 @@ cmd_owns() {
   root=$(ws_root) || return 1
   [ "$(holder "$1")" = "$root" ] || { echo "error: $1 はこのチケットが借りていません。emu use <AVD名> で借りてください" >&2; return 1; }
 }
+
+# 借りた台が起動していなければ、起動を頼んで待つ
+cmd_ready() {
+  cmd_owns "$1" || return 1
+  online "$1" || boot "$1"
+}
+
 cmd_release() {
   local root s
   root=$(ws_root "${1:-}") || return 1
   for s in $(mine "$root"); do
-    rm -rf "${LEASES:?}/$s"
+    drop "$s"
   done
 }
 
 case "${1:-}" in
-  list) cmd_list ;;
+  list) avds ;;
   use) shift; cmd_use "${1:-}" ;;
+  reserve) shift; cmd_reserve "${1:-}" ;;
   serial) shift; cmd_serial "${1:-}" ;;
+  leases) cmd_leases ;;
+  wants) cmd_wants ;;
+  fail) shift; [ $# -eq 2 ] || exit 2; cmd_fail "$1" "$2" ;;
   owns) shift; [ -n "${1:-}" ] || exit 2; cmd_owns "$1" ;;
+  ready) shift; [ -n "${1:-}" ] || exit 2; cmd_ready "$1" ;;
   release) shift; cmd_release "${1:-}" ;;
-  prune) mkdir -p "$LEASES"; clean_stale ;;
-  *) echo "使い方: emu list | use [<AVD名>] | serial [<AVD名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
+  prune) clean_stale ;;
+  reset) rm -rf "${LEASES:?}" ;;
+  *) echo "使い方: emu list | use [<AVD名>] | serial [<AVD名>] | leases | release [<ワークスペース>] | prune" >&2; exit 2 ;;
 esac

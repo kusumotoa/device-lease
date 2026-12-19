@@ -16,6 +16,9 @@ while [ "$i" -le "$#" ]; do
   i=$((i + 1))
 done
 if [ -n "$serial" ] && [ "$serial" != no-free-emulator ]; then
-  "$self/../emu" owns "$serial" || exit 1
+  case "${!i:-}" in
+    ""|devices|start-server|kill-server|version|help) "$self/../emu" owns "$serial" || exit 1 ;;
+    *) "$self/../emu" ready "$serial" || exit 1 ;;
+  esac
 fi
 exec adb "$@"
