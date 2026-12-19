@@ -11,7 +11,7 @@ With two simulators booted, `xcrun simctl ... booted` does not fail; it silently
 |---|---|
 | `scripts/sim` | Creates an iOS Simulator per borrower from a device type (`simctl create`), boots it, and deletes it |
 | `scripts/emu` | Leases Android emulators by port and boots each one the first time it is used. A borrower gets one at start and can lease more by AVD name. Leases are made exclusive with `mkdir`. A returned emulator is stopped |
-| `scripts/with-devices` | Reserves an emulator, puts it in `ANDROID_SERIAL`, and runs the given command. It does not wait for the boot. When the command exits, it returns the simulators and the emulators |
+| `scripts/with-devices` | Reserves an emulator, puts it in `ANDROID_SERIAL`, and runs the given command. It does not wait for the boot. When the command exits, it shuts down the simulators and returns the emulators |
 | `scripts/bin/adb` | Refuses a device the borrower has not leased (`-s`, `ANDROID_SERIAL`), and `-e`, `-d`, `-t`. Boots the leased emulator and waits if it is not running yet. `with-devices` puts it first on `PATH` |
 | `scripts/bin/android` | The `android` command does not read `ANDROID_SERIAL`, so this adds `--device`. It also refuses a device the borrower has not leased, and boots the leased one |
 | `SKILL.md` | Instructions for the agent |
@@ -60,6 +60,8 @@ scripts/sim use "<device>"     # a device type, named as in the list
 scripts/sim udid               # the UDID of the simulator you created
 ```
 
+The simulators are kept, so running the agent again in the same directory boots the same ones.
+Delete them with `sim release <directory>` when you remove the worktree.
 `sim prune` and `emu prune` clean up after borrowers whose directories are gone.
 
 ## Booting on another machine

@@ -78,11 +78,25 @@ cmd_udid() {
   printf '%s\n' "$found"
 }
 
-cmd_release() {
-  local root key u
+mine() {
+  local key
+  key=$(ws_key "$1")
+  ios_devices | awk -F'\t' -v p="acv-$key--" 'index($1, p) == 1 {print $2}'
+}
+
+# 消さずに止める。同じワークスペースでもう一度 use すると、起動し直す
+cmd_stop() {
+  local root u
   root=$(ws_root "${1:-}") || return 1
-  key=$(ws_key "$root")
-  for u in $(ios_devices | awk -F'\t' -v p="acv-$key--" 'index($1, p) == 1 {print $2}'); do
+  for u in $(mine "$root"); do
+    xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
+  done
+}
+
+cmd_release() {
+  local root u
+  root=$(ws_root "${1:-}") || return 1
+  for u in $(mine "$root"); do
     delete_device "$u"
   done
 }
@@ -113,7 +127,8 @@ case "${1:-}" in
   list) cmd_list ;;
   use) shift; cmd_use "${1:-}" ;;
   udid) shift; cmd_udid "${1:-}" ;;
+  stop) shift; cmd_stop "${1:-}" ;;
   release) shift; cmd_release "${1:-}" ;;
   prune) cmd_prune ;;
-  *) echo "使い方: sim list | use <機種名> | udid [<機種名>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
+  *) echo "使い方: sim list | use <機種名> | udid [<機種名>] | stop [<ワークスペース>] | release [<ワークスペース>] | prune" >&2; exit 2 ;;
 esac

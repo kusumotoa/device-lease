@@ -9,7 +9,7 @@ export ANDROID_SERIAL
 export PATH="$D/bin:$PATH"
 release() {
   "$D/emu" release "$WS" 2>/dev/null
-  "$D/sim" release "$WS" 2>/dev/null
+  "$D/sim" stop "$WS" 2>/dev/null
 }
 trap release EXIT
 trap 'exit 129' HUP
