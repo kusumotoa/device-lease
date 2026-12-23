@@ -38,6 +38,9 @@ You do not start emulators beforehand.
 The emulator boots the first time `adb`, `android`, or `emu use` touches it, and stops when it is returned.
 Run `scripts/emu use` before `./gradlew`, which does not go through the wrappers.
 
+The wrappers prevent mix-ups; they are not a security boundary.
+An agent that calls the SDK's `adb` by its full path can still reach any emulator.
+
 Every emulator boots with `-read-only`, so several can run from the same AVD and nothing is kept after they stop.
 The AVDs you can lease are listed in `~/work/.cache/emu-avds`, one per line, and the first one is what `with-devices` reserves.
 Without that file, every AVD from `emulator -list-avds` can be leased.
@@ -71,6 +74,11 @@ When the agents run where the emulator cannot, such as in a macOS VM, create `~/
 A process on the machine that can run emulators reads `emu wants` (serial, AVD name, and whether it should boot), boots each requested AVD on the serial's port, and forwards the port and the port after it.
 If a boot fails, it reports the reason with `emu fail <serial> "<message>"`, which the waiting `emu use` prints.
 It stops an emulator once its serial disappears from `emu wants`.
+
+Treat the output of `emu wants` as untrusted: an agent can create a lease directory with any name and write anything in it.
+Before using a line, accept the serial only if it is `emulator-` followed by an even port from 5600 to 5630, and the AVD name only if it exactly matches one you allow.
+Skip every other line, and never put an unchecked value into a shell command or a file path.
+
 The adb on the agents' machine must be trusted by the emulator: give both the same `adbkey` (the emulator reads it from `ANDROID_EMULATOR_HOME`) and boot with `-no-snapshot-load`, because an emulator restored from a snapshot keeps the key it was saved with.
 Images with Google Play do not trust a key passed this way.
 
